@@ -1,4 +1,4 @@
-name: Sync iOS Auto-Update to Cloudflare Pages
+name: Sync iOS Auto-Update (GitHub Pages)
 
 on:
   schedule:
@@ -11,15 +11,24 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
 env:
   UPSTREAM_REPO: duykhang020806/DragonBallOffline
-  CF_PAGES_PROJECT: nro-offline-ios
-  CF_PAGES_URL: https://nro-offline-ios.pages.dev
-  CLOUDFLARE_ACCOUNT_ID: c11aafcc2103cb39dfb9ea01f9119ceb
+  PAGES_URL: https://rkennedythea12-collab.github.io/DragonBallOffline
 
 jobs:
-  sync:
+  build:
     runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
     steps:
       - name: Check latest upstream release vs live version.json
         id: check
@@ -27,7 +36,7 @@ jobs:
           set -euo pipefail
           META="$(curl -fsSL "https://api.github.com/repos/${UPSTREAM_REPO}/releases/latest")"
           LATEST="$(printf '%s' "$META" | python3 -c "import sys,json; print(json.load(sys.stdin)['tag_name'])")"
-          LIVE="$(curl -fsSL "${CF_PAGES_URL}/version.json?t=$(date +%s)" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('version',''))" 2>/dev/null || echo "")"
+          LIVE="$(curl -fsSL "${PAGES_URL}/version.json?t=$(date +%s)" 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('version',''))" 2>/dev/null || echo "")"
           echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
           echo "live=$LIVE" >> "$GITHUB_OUTPUT"
           echo "Upstream: $LATEST | Live: $LIVE"
@@ -57,12 +66,6 @@ jobs:
       - name: Install Pillow
         if: steps.check.outputs.skip == 'false'
         run: python -m pip install --disable-pip-version-check pillow
-
-      - name: Setup Node.js
-        if: steps.check.outputs.skip == 'false'
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
 
       - name: Download latest JAR and APK from upstream
         if: steps.check.outputs.skip == 'false'
@@ -122,9 +125,20 @@ jobs:
           print(f"version.json: {version}, {len(files)} files")
           EOF
 
-      - name: Deploy to Cloudflare Pages
+      - name: Upload GitHub Pages artifact
         if: steps.check.outputs.skip == 'false'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          npx --yes wrangler pages deploy build/ios/www --project-name="$CF_PAGES_PROJECT" --branch=main
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/ios/www
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.skip == 'false'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
